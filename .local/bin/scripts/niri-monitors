@@ -1,11 +1,15 @@
 #!/usr/bin/env sh
 
+# Single-instance guard: if another instance holds the lock, exit immediately.
+exec 9>/tmp/niri-monitors.lock
+flock -n 9 || exit 0
+
 MONITOR_OUT=${MONITOR_OUT:-0}
+last_power=""
 
 mon_n="BOE 0x0BCA Unknown"
 mon_l="Philips Consumer Electronics Company 27E1N1200A UHB2549032242"
 mon_r="Philips Consumer Electronics Company 27E1N1200A UHB2549032244"
-
 
 move_workspaces() {
     monitor=$1
@@ -26,9 +30,7 @@ move_workspaces() {
             --reference "${direction}${nw}" \
             "${nw}"
     done
-
 }
-
 
 mulmon_activate() {
     niri msg output "$mon_l" on
@@ -37,7 +39,6 @@ mulmon_activate() {
     move_workspaces "$mon_r" "r"
     niri msg output "$mon_n" off
     MONITOR_OUT=1
-    export MONITOR_OUT
 }
 
 mulmon_deactivate() {
@@ -47,31 +48,44 @@ mulmon_deactivate() {
     niri msg output "$mon_l" off
     niri msg output "$mon_r" off
     MONITOR_OUT=0
-    export MONITOR_OUT
 }
 
+# Return codes: 0 = both external monitors present, 1 = absent, 2 = niri unreachable.
 active_connection() {
-    count=$(niri msg outputs | grep -E "UHB2549032242|UHB2549032244" | wc -l | tr -d ' ')
+    out=$(niri msg outputs 2>/dev/null) || return 2
+    count=$(printf '%s\n' "$out" | grep -cE "UHB2549032242|UHB2549032244")
     [ "$count" -eq 2 ]
 }
 
-while :; do
-    if active_connection; then
-        if [ "$MONITOR_OUT" -eq 0 ]; then
-            mulmon_activate
-        fi
-    else
-        if [ "$MONITOR_OUT" -eq 1 ]; then
-            mulmon_deactivate
-        fi
-    fi
-
+set_power_profile() {
     ac_online=$(cat /sys/class/power_supply/ACAD/online 2>/dev/null || echo 0)
-    if [ "$ac_online" = "1" ]; then
-        sudo powerprofilesctl set performance
-    else
-        sudo powerprofilesctl set balanced
+    want="balanced"
+    [ "$ac_online" = "1" ] && want="performance"
+    if [ "$want" != "$last_power" ]; then
+        sudo powerprofilesctl set "$want"
+        last_power=$want
     fi
+}
 
-    sleep 2
+while :; do
+    active_connection
+    case $? in
+        0)
+            if [ "$MONITOR_OUT" -eq 0 ]; then
+                mulmon_activate
+            fi
+            ;;
+        1)
+            if [ "$MONITOR_OUT" -eq 1 ]; then
+                mulmon_deactivate
+            fi
+            ;;
+        *)
+            # niri unreachable (e.g. restarting): leave the topology alone this tick.
+            ;;
+    esac
+
+    set_power_profile
+
+    sleep 5
 done
