@@ -80,6 +80,10 @@ zle -N down-line-or-beginning-search
 bindkey -M viins '^?' backward-delete-char
 bindkey '^r' history-incremental-search-backward
 
+#[[ -n "${key[BackSlash]}"	]] && bindkey -- "${key[ShiftTab]}"	    history-incremental-search-backward
+
+bindkey '^r' history-incremental-search-backward
+
 if (( ${+terminfo[smkx]} && ${+terminfo[rmkx]} )); then
 	autoload -Uz add-zle-hook-widget
 	function zle_application_mode_start {
