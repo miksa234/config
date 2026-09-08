@@ -1,0 +1,41 @@
+#!/bin/sh
+# mutt-mailboxes: Auto-discover Maildir mailboxes and generate neomutt sidebar config.
+MAIL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/mail"
+OUT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/mailboxes"
+
+[ -d "$MAIL_DIR" ] || exit 0
+
+set -eu
+temp=$(mktemp "$OUT_FILE.XXXXXXXX")
+trap 'rm -f "$temp"' EXIT
+
+# Match the i1/i2 shortcuts, then keep the remaining Maildirs in glob order.
+default_account="$MAIL_DIR/1-milutin@popovic.xyz"
+edri_account="$MAIL_DIR/edri"
+set -- "$default_account" "$edri_account"
+for account_dir in "$MAIL_DIR"/*; do
+    case "$account_dir" in
+        "$default_account"|"$edri_account") continue ;;
+    esac
+    set -- "$@" "$account_dir"
+done
+
+for account_dir do
+    [ -d "$account_dir/INBOX" ] || continue
+    account=$(basename "$account_dir")
+
+    inbox="${account_dir}/INBOX"
+    printf '\n'
+    printf 'named-mailboxes "--- %s ---" "%s"\n' \
+        "$account" "$inbox"
+
+    for folder_dir in "$account_dir"/*; do
+        folder=$(basename "$folder_dir")
+        [ "$folder" = "INBOX" ] && continue   # already added above
+        # Only include real Maildir dirs (have cur/ and new/)
+        [ -d "$folder_dir/cur" ] && [ -d "$folder_dir/new" ] || continue
+        printf 'named-mailboxes "%s" "%s"\n' \
+            "$folder" "$folder_dir"
+    done
+done > "$temp"
+mv -f "$temp" "$OUT_FILE"

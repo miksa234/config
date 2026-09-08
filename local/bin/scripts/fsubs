@@ -1,0 +1,3 @@
+#!/bin/sh
+
+OpenSubtitlesDownload.py -u "$(pass osd/xyz/user)" -p "$(pass osd/xyz/password)" "$@"
